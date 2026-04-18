@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FORGE — Optimal Training Schedule</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;600;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f5f0e8;
+    --card: #fff;
+    --ink: #1a1208;
+    --muted: #8a7f6e;
+    --border: #ddd5c0;
+    --run: #d4420a;
+    --lift: #1a5c9e;
+    --combo: #2d7a4f;
+    --rest: #7a5c2d;
+    --accent: #f0c040;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+  }
+
+  /* PAPER TEXTURE */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(0,0,0,0.03) 28px);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; }
+
+  /* HEADER */
+  header {
+    padding: 48px 40px 32px;
+    border-bottom: 3px solid var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+
+  .logo {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-weight: 900;
+    font-size: 96px;
+    letter-spacing: -2px;
+    line-height: 0.85;
+    color: var(--ink);
+  }
+
+  .logo span {
+    display: block;
+    font-size: 16px;
+    font-weight: 300;
+    letter-spacing: 8px;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    margin-top: 8px;
+  }
+
+  .header-stats {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+
+  .stat {
+    text-align: center;
+    border: 1.5px solid var(--border);
+    padding: 12px 18px;
+  }
+
+  .stat-num {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--ink);
+  }
+
+  .stat-label {
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* LEGEND */
+  .legend {
+    padding: 16px 40px;
+    border-bottom: 1.5px solid var(--border);
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  /* SCHEDULE TABLE */
+  .schedule {
+    padding: 0 40px;
+  }
+
+  /* DAY ROW */
+  .day-block {
+    border-bottom: 1.5px solid var(--border);
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    min-height: 0;
+    opacity: 0;
+    transform: translateX(-10px);
+    animation: slideIn 0.4s forwards;
+  }
+
+  @keyframes slideIn {
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .day-block:nth-child(1) { animation-delay: 0.05s; }
+  .day-block:nth-child(2) { animation-delay: 0.1s; }
+  .day-block:nth-child(3) { animation-delay: 0.15s; }
+  .day-block:nth-child(4) { animation-delay: 0.2s; }
+  .day-block:nth-child(5) { animation-delay: 0.25s; }
+  .day-block:nth-child(6) { animation-delay: 0.3s; }
+  .day-block:nth-child(7) { animation-delay: 0.35s; }
+
+  .day-meta {
+    padding: 28px 24px 28px 0;
+    border-right: 1.5px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+  }
+
+  .day-name {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 42px;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.5px;
+  }
+
+  .day-focus {
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    line-height: 1.6;
+  }
+
+  .type-pill {
+    display: inline-block;
+    padding: 3px 10px;
+    font-size: 8px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #fff;
+    margin-top: 4px;
+    width: fit-content;
+  }
+
+  .pill-run { background: var(--run); }
+  .pill-lift { background: var(--lift); }
+  .pill-combo { background: var(--combo); }
+  .pill-rest { background: var(--rest); }
+
+  .day-content {
+    padding: 28px 0 28px 32px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 24px;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .section-title {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .exercise {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ex-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.3;
+  }
+
+  .ex-sets {
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+
+  .ex-note {
+    font-size: 9px;
+    color: var(--run);
+    letter-spacing: 0.5px;
+    font-style: italic;
+  }
+
+  /* REST DAY */
+  .rest-content {
+    padding: 28px 0 28px 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .rest-title {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--rest);
+  }
+
+  .rest-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .rest-list li {
+    font-size: 11px;
+    color: var(--muted);
+    padding-left: 16px;
+    position: relative;
+  }
+
+  .rest-list li::before {
+    content: '○';
+    position: absolute;
+    left: 0;
+    font-size: 8px;
+    top: 2px;
+  }
+
+  /* TIMING BADGE */
+  .timing {
+    display: inline-block;
+    background: var(--accent);
+    color: var(--ink);
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    padding: 3px 8px;
+    text-transform: uppercase;
+    font-weight: 700;
+    margin-top: 6px;
+  }
+
+  /* KEY */
+  .run-tag { color: var(--run); font-weight: 700; }
+  .lift-tag { color: var(--lift); font-weight: 700; }
+
+  /* FOOTER */
+  footer {
+    padding: 40px;
+    border-top: 3px solid var(--ink);
+    margin-top: 0;
+  }
+
+  .footer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 32px;
+  }
+
+  .footer-block h3 {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    color: var(--ink);
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 6px;
+  }
+
+  .footer-block p, .footer-block li {
+    font-size: 10px;
+    line-height: 1.9;
+    color: var(--muted);
+  }
+
+  .footer-block ul { list-style: none; }
+  .footer-block ul li::before { content: '— '; color: var(--ink); }
+
+  .hero-note {
+    margin-top: 32px;
+    padding: 20px 24px;
+    border: 2px solid var(--ink);
+    background: var(--accent);
+  }
+
+  .hero-note p {
+    font-size: 11px;
+    line-height: 1.8;
+    color: var(--ink);
+  }
+
+  .hero-note strong {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 16px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  @media (max-width: 700px) {
+    header { padding: 32px 20px 24px; }
+    .schedule { padding: 0 20px; }
+    footer { padding: 32px 20px; }
+    .legend { padding: 12px 20px; }
+    .logo { font-size: 64px; }
+    .day-block { grid-template-columns: 110px 1fr; }
+    .day-meta { padding: 20px 16px 20px 0; }
+    .day-content { padding: 20px 0 20px 16px; gap: 16px; }
+    .day-name { font-size: 30px; }
+    .rest-content { padding: 20px 0 20px 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="logo">FORGE
+    <span>MUSCLE + ENDURANCE PROTOCOL</span>
+  </div>
+  <div class="header-stats">
+    <div class="stat">
+      <div class="stat-num">5</div>
+      <div class="stat-label">Training Days</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">2</div>
+      <div class="stat-label">Rest Days</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">18–25</div>
+      <div class="stat-label">km / Week</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">3×</div>
+      <div class="stat-label">Lift Sessions</div>
+    </div>
+  </div>
+</header>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:var(--lift)"></div> Lift Day</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--run)"></div> Run Day</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--combo)"></div> Combo Day</div>
+  <div class="legend-item"><div class="legend-dot" style="background:var(--rest)"></div> Rest / Recovery</div>
+  <div class="legend-item" style="margin-left:auto; font-size:10px; color:var(--muted)">Sets × Reps shown for each exercise</div>
+</div>
+
+<div class="schedule">
+
+  <!-- MONDAY -->
+  <div class="day-block">
+    <div class="day-meta">
+      <div class="day-name">MON</div>
+      <div class="day-focus" style="color:var(--lift)">Upper Body<br>Strength</div>
+      <div class="type-pill pill-lift">Lift</div>
+      <div class="timing">6–7 PM: Run OFF<br>8 PM: Gym ✓</div>
+    </div>
+    <div class="day-content">
+      <div class="section">
+        <div class="section-title">🔵 Push</div>
+        <div class="exercise">
+          <div class="ex-name">Barbell Bench Press</div>
+          <div class="ex-sets">4 × 6–8 reps — 90s rest</div>
+          <div class="ex-note">Primary chest builder. Go heavy.</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Overhead Press (Barbell)</div>
+          <div class="ex-sets">3 × 8 reps — 90s rest</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Incline Dumbbell Press</div>
+          <div class="ex-sets">3 × 10 reps — 60s rest</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Tricep Dips (weighted)</div>
+          <div class="ex-sets">3 × 10–12 reps</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔵 Pull</div>
+        <div class="exercise">
+          <div class="ex-name">Barbell Row</div>
+          <div class="ex-sets">4 × 6–8 reps — 90s rest</div>
+          <div class="ex-note">Match bench press volume.</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Pull-ups / Lat Pulldown</div>
+          <div class="ex-sets">3 × max / 10 reps</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Face Pulls</div>
+          <div class="ex-sets">3 × 15 reps — shoulder health</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Barbell / DB Curl</div>
+          <div class="ex-sets">3 × 10–12 reps</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔵 Core Finisher</div>
+        <div class="exercise">
+          <div class="ex-name">Hanging Knee Raises</div>
+          <div class="ex-sets">3 × 15 reps</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Cable Woodchops</div>
+          <div class="ex-sets">3 × 12/side</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Plank Hold</div>
+          <div class="ex-sets">3 × 45–60 sec</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TUESDAY -->
+  <div class="day-block">
+    <div class="day-meta">
+      <div class="day-name">TUE</div>
+      <div class="day-focus" style="color:var(--run)">Interval<br>Running</div>
+      <div class="type-pill pill-run">Run</div>
+      <div class="timing">6–7 PM: Run ✓<br>8 PM: Gym OFF</div>
+    </div>
+    <div class="day-content">
+      <div class="section">
+        <div class="section-title">🔴 Warmup (10 min)</div>
+        <div class="exercise">
+          <div class="ex-name">Easy Jog</div>
+          <div class="ex-sets">5 min at very easy pace</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Dynamic Drills</div>
+          <div class="ex-sets">Leg swings, high knees, butt kicks, A-skips — 5 min</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔴 Main Set</div>
+        <div class="exercise">
+          <div class="ex-name">400m Intervals × 6–8</div>
+          <div class="ex-sets">Effort: 8/10 — hard but controlled</div>
+          <div class="ex-note">90 sec walk/jog rest between each</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">OR: 1 min ON / 1 min OFF</div>
+          <div class="ex-sets">Repeat × 10 rounds</div>
+          <div class="ex-note">Good if no track available</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔴 Cooldown (10 min)</div>
+        <div class="exercise">
+          <div class="ex-name">Easy Jog</div>
+          <div class="ex-sets">5 min very slow</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Static Stretching</div>
+          <div class="ex-sets">Quads, hamstrings, calves, hip flexors — 5 min</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Total Distance</div>
+          <div class="ex-sets">~5–6 km including warmup/cooldown</div>
+          <div class="ex-note">Builds speed + VO₂ max</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WEDNESDAY -->
+  <div class="day-block">
+    <div class="day-meta">
+      <div class="day-name">WED</div>
+      <div class="day-focus" style="color:var(--lift)">Lower Body<br>Strength</div>
+      <div class="type-pill pill-lift">Lift</div>
+      <div class="timing">6–7 PM: Run OFF<br>8 PM: Gym ✓</div>
+    </div>
+    <div class="day-content">
+      <div class="section">
+        <div class="section-title">🔵 Main Lifts</div>
+        <div class="exercise">
+          <div class="ex-name">Back Squat</div>
+          <div class="ex-sets">4 × 5–6 reps — 2 min rest</div>
+          <div class="ex-note">Go heavy. This is your king movement.</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Romanian Deadlift</div>
+          <div class="ex-sets">3 × 8–10 reps — 90s rest</div>
+          <div class="ex-note">Hamstrings + glutes for running power</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Bulgarian Split Squat</div>
+          <div class="ex-sets">3 × 10/leg — 60s rest</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔵 Accessories</div>
+        <div class="exercise">
+          <div class="ex-name">Leg Press</div>
+          <div class="ex-sets">3 × 12–15 reps</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Leg Curl (Machine)</div>
+          <div class="ex-sets">3 × 12 reps</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Standing Calf Raises</div>
+          <div class="ex-sets">4 × 15–20 reps</div>
+          <div class="ex-note">Critical for running — never skip</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Hip Thrust (Barbell)</div>
+          <div class="ex-sets">3 × 12 reps</div>
+          <div class="ex-note">Glute power = faster running</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔵 Core</div>
+        <div class="exercise">
+          <div class="ex-name">Dead Bug</div>
+          <div class="ex-sets">3 × 10/side</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Pallof Press</div>
+          <div class="ex-sets">3 × 12/side</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Ab Wheel Rollout</div>
+          <div class="ex-sets">3 × 8–10 reps</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- THURSDAY -->
+  <div class="day-block">
+    <div class="day-meta">
+      <div class="day-name">THU</div>
+      <div class="day-focus" style="color:var(--run)">Tempo Run</div>
+      <div class="type-pill pill-run">Run</div>
+      <div class="timing">6–7 PM: Run ✓<br>8 PM: Gym OFF</div>
+    </div>
+    <div class="day-content">
+      <div class="section">
+        <div class="section-title">🔴 Warmup (10 min)</div>
+        <div class="exercise">
+          <div class="ex-name">Easy Jog — build gradually</div>
+          <div class="ex-sets">10 min, starting very easy, ending at tempo effort</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔴 Tempo Block</div>
+        <div class="exercise">
+          <div class="ex-name">Sustained Tempo Run</div>
+          <div class="ex-sets">20–25 minutes at comfortably hard pace</div>
+          <div class="ex-note">You can say a few words, not sentences. Zone 3–4.</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Pace Target</div>
+          <div class="ex-sets">~30–40 sec/km faster than your easy run pace</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🔴 Cooldown (10 min)</div>
+        <div class="exercise">
+          <div class="ex-name">Easy jog → walk</div>
+          <div class="ex-sets">10 min slow, let heart rate drop</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Static Stretching</div>
+          <div class="ex-sets">Focus: IT band, hip flexors, calves</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Total Distance</div>
+          <div class="ex-sets">~7–9 km total</div>
+          <div class="ex-note">Builds lactate threshold — key for getting faster</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FRIDAY -->
+  <div class="day-block">
+    <div class="day-meta">
+      <div class="day-name">FRI</div>
+      <div class="day-focus" style="color:var(--combo)">Full Body<br>Strength</div>
+      <div class="type-pill pill-combo">Lift + Run</div>
+      <div class="timing">6–7 PM: Easy Run ✓<br>8 PM: Gym ✓</div>
+    </div>
+    <div class="day-content">
+      <div class="section">
+        <div class="section-title">🔴 Evening Run (6–7 PM)</div>
+        <div class="exercise">
+          <div class="ex-name">Easy Recovery Run</div>
+          <div class="ex-sets">3–4 km at very easy pace</div>
+          <div class="ex-note">Zone 2 only — this is active recovery, not training</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🟢 Gym (8 PM) — Power Day</div>
+        <div class="exercise">
+          <div class="ex-name">Conventional Deadlift</div>
+          <div class="ex-sets">4 × 4–5 reps — 2–3 min rest</div>
+          <div class="ex-note">Your heaviest lift of the week</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Push Press (Barbell)</div>
+          <div class="ex-sets">3 × 6–8 reps</div>
+          <div class="ex-note">Explosive — use leg drive</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Weighted Pull-ups</div>
+          <div class="ex-sets">3 × 5–6 reps</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Dumbbell Bench Press</div>
+          <div class="ex-sets">3 × 10 reps</div>
+        </div>
+        <div class="exercise">
+          <div class="ex-name">Farmer Carries</div>
+          <div class="ex-sets">3 × 30–40 m heavy</div>
+          <div class="ex-note">Grip, core, traps — total body</div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">🟢 Finisher</div>
+        <div class="exercise">
+          <div class="ex-name">Cable Lateral Raises</div>
+          <div class="ex-sets">3 × 15 reps</div>
+        </div>
+        <div class="exercise
